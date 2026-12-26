@@ -1,0 +1,122 @@
+[
+  {
+    "id": "001_lru_cache",
+    "title": "LRU Cache (O(1) Get & Put)",
+    "category": "Data Structures",
+    "difficulty": "Medium",
+    "description": "Çift yönlü bağlı liste ve hash map kullanarak O(1) zaman karmaşıklığında çalışan LRU Cache implementasyonu.",
+    "status": "pending"
+  },
+  {
+    "id": "002_trie_autocomplete",
+    "title": "Trie & Prefix Autocomplete Engine",
+    "category": "Data Structures",
+    "difficulty": "Medium",
+    "description": "Kelime ekleme, arama, önek kontrolü ve frekans sıralı otomatik tamamlama destekleyen Trie yapısı.",
+    "status": "pending"
+  },
+  {
+    "id": "003_token_bucket_rate_limiter",
+    "title": "Token Bucket Rate Limiter",
+    "category": "System Design",
+    "difficulty": "Medium",
+    "description": "API trafiğini sınırlamak için deterministik zaman enjeksiyonlu Token Bucket hız sınırlayıcı.",
+    "status": "pending"
+  },
+  {
+    "id": "004_consistent_hashing_ring",
+    "title": "Consistent Hashing Ring",
+    "category": "Distributed Systems",
+    "difficulty": "Hard",
+    "description": "Sanal düğümler (virtual nodes) ile dengeli yük dağılımı yapan tutarlı özetleme halkası.",
+    "status": "pending"
+  },
+  {
+    "id": "005_dijkstra_shortest_path",
+    "title": "Dijkstra En Kısa Yol Algoritması",
+    "category": "Graphs",
+    "difficulty": "Medium",
+    "description": "Min-heap (heapq) kullanarak ağırlıklı yönlü graflarda en kısa yol ve rota rekonstrüksiyonu.",
+    "status": "pending"
+  },
+  {
+    "id": "006_bloom_filter",
+    "title": "Bloom Filter Olasılıksal Küme",
+    "category": "Data Structures",
+    "difficulty": "Medium",
+    "description": "Çoklu hash fonksiyonları ve bit dizisi ile düşük bellekli üyelik testi yapan Bloom Filter.",
+    "status": "pending"
+  },
+  {
+    "id": "007_topological_sort_dag",
+    "title": "Kahn Algoritması ile Topolojik Sıralama",
+    "category": "Graphs",
+    "difficulty": "Medium",
+    "description": "Bağımlılık çözümleme ve döngü (cycle) tespiti yapan DAG topolojik sıralayıcı.",
+    "status": "pending"
+  },
+  {
+    "id": "008_circuit_breaker",
+    "title": "Circuit Breaker Dayanıklılık Deseni",
+    "category": "System Design",
+    "difficulty": "Medium",
+    "description": "CLOSED, OPEN ve HALF_OPEN durum geçişlerine sahip mikroservis devre kesici implementasyonu.",
+    "status": "pending"
+  },
+  {
+    "id": "009_union_find_dsu",
+    "title": "Disjoint Set Union (Path Compression + Union by Rank)",
+    "category": "Data Structures",
+    "difficulty": "Medium",
+    "description": "Bağlı bileşen analizi ve döngü tespiti için optimize edilmiş Birleştir-Bul veri yapısı.",
+    "status": "pending"
+  },
+  {
+    "id": "010_sliding_window_log_limiter",
+    "title": "Sliding Window Log Rate Limiter",
+    "category": "System Design",
+    "difficulty": "Medium",
+    "description": "Kayan pencere mantığıyla kullanıcı bazlı istek sınırlama ve kalan kota raporlama.",
+    "status": "pending"
+  },
+  {
+    "id": "011_min_heap_priority_queue",
+    "title": "Sıfırdan Binary Min-Heap",
+    "category": "Data Structures",
+    "difficulty": "Medium",
+    "description": "heapq kullanmadan dizi tabanlı sift-up/sift-down operasyonlarıyla ikili yığın implementasyonu.",
+    "status": "pending"
+  },
+  {
+    "id": "012_levenshtein_edit_distance",
+    "title": "Levenshtein Edit Distance (DP)",
+    "category": "Dynamic Programming",
+    "difficulty": "Medium",
+    "description": "İki metin arasındaki minimum ekleme, silme ve değiştirme mesafesini bellek optimize DP ile hesaplama.",
+    "status": "pending"
+  },
+  {
+    "id": "013_lfu_cache",
+    "title": "LFU Cache (O(1) Frekans Tabanlı Önbellek)",
+    "category": "Data Structures",
+    "difficulty": "Hard",
+    "description": "En az sıklıkta kullanılan öğeyi O(1) sürede tahliye eden LFU Cache implementasyonu.",
+    "status": "pending"
+  },
+  {
+    "id": "014_merkle_tree",
+    "title": "Merkle Tree & Veri Bütünlüğü Kanıtı",
+    "category": "Cryptography & Systems",
+    "difficulty": "Hard",
+    "description": "SHA-256 tabanlı Merkle kökü oluşturma, üyelik kanıtı (audit proof) üretme ve doğrulama.",
+    "status": "pending"
+  },
+  {
+    "id": "015_cron_expression_matcher",
+    "title": "Mini Cron Expression Parser & Matcher",
+    "category": "Algorithms",
+    "difficulty": "Medium",
+    "description": "Standart 5 alanlı cron ifadelerini (*, /, -, ,) ayrıştırıp verilen tarih-saatle eşleştiren motor.",
+    "status": "pending"
+  }
+]
