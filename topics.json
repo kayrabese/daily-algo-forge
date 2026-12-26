@@ -5,7 +5,7 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "Çift yönlü bağlı liste ve hash map kullanarak O(1) zaman karmaşıklığında çalışan LRU Cache implementasyonu.",
-    "status": "pending"
+    "status": "completed"
   },
   {
     "id": "002_trie_autocomplete",
