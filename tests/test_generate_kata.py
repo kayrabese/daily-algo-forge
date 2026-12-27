@@ -1,364 +1,398 @@
-import http.client
+from datetime import datetime, timezone
+import io
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import sys
-import time
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
 import urllib.error
-import urllib.request
 
-TOPICS_PATH = Path("topics.json")
-ROOT_README_PATH = Path("README.md")
-API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-DEFAULT_MODEL = os.getenv("LLM_MODEL", "gemini-2.5-flash")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
-MAX_ATTEMPTS = 3
-API_MAX_RETRIES = 5
-PYTEST_TIMEOUT_SECONDS = 30
-RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
-REQUIRED_KATA_KEYS = ("solution_code", "test_code", "kata_readme")
-REQUIRED_TOPIC_KEYS = ("slug", "title", "category", "difficulty", "description")
+import generate_kata as gk
 
 
-def set_github_output(key: str, value: str) -> None:
-    """GitHub Actions adimlari arasinda tek satirlik guvenli cikti yazar."""
-    output_file = os.getenv("GITHUB_OUTPUT")
-    if output_file:
-        clean_value = str(value).replace("\r", " ").replace("\n", " ").strip()
-        with open(output_file, "a", encoding="utf-8") as f:
-            f.write(f"{key}={clean_value}\n")
+def make_http_response(content: str) -> MagicMock:
+    payload = json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8")
+    resp = MagicMock()
+    resp.read.return_value = payload
+    resp.__enter__.return_value = resp
+    resp.__exit__.return_value = False
+    return resp
 
 
-def extract_json_object(raw_content: str) -> dict:
-    """Model yanitindan (varsa dis markdown kod blogunu temizleyerek) JSON nesnesi cikarir."""
-    cleaned = raw_content.strip()
-    if not cleaned:
-        raise ValueError("Model bos yanit dondurdu.")
-
-    # Oncelikle ham metni dogrudan JSON olarak parse etmeyi dene
-    # (kata_readme icindeki ```python ...``` bloklarindan etkilenmemek icin).
-    try:
-        parsed = json.loads(cleaned)
-    except json.JSONDecodeError:
-        stripped = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-        stripped = re.sub(r"\s*```$", "", stripped).strip()
-        start = stripped.find("{")
-        end = stripped.rfind("}")
-        if start == -1 or end == -1 or end <= start:
-            raise
-        parsed = json.loads(stripped[start : end + 1])
-
-    if not isinstance(parsed, dict):
-        raise ValueError("Model ciktisi JSON nesnesi degil.")
-    return parsed
+def make_http_error(code: int, message: str = "err") -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(
+        url=gk.API_URL,
+        code=code,
+        msg=message,
+        hdrs={},
+        fp=io.BytesIO(message.encode("utf-8")),
+    )
 
 
-def call_gemini_json(messages: list[dict], temperature: float = 0.2) -> dict:
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY ortam degiskeni tanimli degil!")
-
-    payload = {
-        "model": DEFAULT_MODEL,
-        "messages": messages,
-        "temperature": temperature,
-        "response_format": {"type": "json_object"},
+SAMPLE_KATA_JSON = json.dumps(
+    {
+        "solution_code": "def add(a: int, b: int) -> int:\n    return a + b\n",
+        "test_code": (
+            "import sys\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parent))\n"
+            "from solution import add\n\n"
+            "def test_add():\n    assert add(2, 3) == 5\n"
+        ),
+        "kata_readme": "# Sample Kata\n\nZaman karmasikligi: O(1)\n",
     }
-
-    req = urllib.request.Request(
-        API_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        method="POST",
-    )
-
-    body = None
-    for retry in range(1, API_MAX_RETRIES + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            break
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="ignore")
-            if exc.code in RETRYABLE_STATUS_CODES and retry < API_MAX_RETRIES:
-                wait_seconds = 5 * (2 ** (retry - 1))
-                print(
-                    f"Gemini API gecici hata ({exc.code}), "
-                    f"{wait_seconds} sn beklenip tekrar denenecek ({retry}/{API_MAX_RETRIES})...",
-                    flush=True,
-                )
-                time.sleep(wait_seconds)
-                continue
-            raise RuntimeError(f"Gemini API hatasi ({exc.code}): {err_body}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-            if retry < API_MAX_RETRIES:
-                wait_seconds = 5 * (2 ** (retry - 1))
-                print(
-                    f"Baglanti/zaman asimi hatasi ({exc}), "
-                    f"{wait_seconds} sn beklenip tekrar denenecek ({retry}/{API_MAX_RETRIES})...",
-                    flush=True,
-                )
-                time.sleep(wait_seconds)
-                continue
-            raise RuntimeError(f"Gemini API baglanti hatasi: {exc}") from exc
-
-    choices = body.get("choices") if isinstance(body, dict) else None
-    if not choices or not isinstance(choices, list):
-        raise ValueError(f"Beklenmeyen API yanit yapisi: {body}")
-
-    message = choices[0].get("message") if isinstance(choices[0], dict) else None
-    raw_content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(raw_content, str):
-        raise ValueError("Model yanitinda metin icerigi bulunamadi.")
-
-    return extract_json_object(raw_content)
+)
 
 
-def sanitize_slug(raw_slug: str) -> str:
-    slug = re.sub(r"[^a-z0-9_]+", "_", raw_slug.lower()).strip("_")
-    return slug[:40] or "custom_kata"
+class TestDailyAlgoForge(unittest.TestCase):
+    def setUp(self) -> None:
+        self._orig_cwd = os.getcwd()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmp.name)
+        os.chdir(self.tmp_path)
 
-
-def invent_new_topic(existing_topics: list[dict]) -> dict:
-    """topics.json tukendiginde Gemini ile benzersiz yeni bir kata konusu uretir."""
-    existing_titles = {t["title"].strip().lower() for t in existing_topics if "title" in t}
-    existing_ids = {t["id"] for t in existing_topics if "id" in t}
-    next_num = len(existing_topics) + 1
-
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "Sen kidemli bir yazilim muhendisisin. Algoritmalar, veri yapilari, sistem tasarimi, "
-                "dagitik sistemler veya Python muhendisligi alaninda tek dosyalik (standart kutuphane ile "
-                "yazilabilir) benzersiz bir kodlama katasi oner. "
-                "SADECE su 5 string anahtara sahip duz bir JSON dondur:\n"
-                '{"slug": "kisa_snake_case", "title": "...", "category": "...", "difficulty": "Easy|Medium|Hard", "description": "Turkce kisa aciklama"}'
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                "Daha once yapilan konular:\n"
-                + "\n".join(f"- {t['title']}" for t in existing_topics[-50:])
-                + "\n\nBunlardan farkli, pratik ve mulakatlarda degerli yeni bir konu oner."
-            ),
-        },
-    ]
-
-    last_error = ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        try:
-            topic_data = call_gemini_json(messages, temperature=0.7)
-            missing = [
-                k for k in REQUIRED_TOPIC_KEYS
-                if not isinstance(topic_data.get(k), str) or not topic_data[k].strip()
-            ]
-            if missing:
-                raise ValueError(f"Yeni konu uretiminde eksik alanlar: {', '.join(missing)}")
-
-            title = topic_data["title"].strip()
-            if title.lower() in existing_titles:
-                raise ValueError(f"Tekrar eden konu onerildi: {title}")
-
-            slug = sanitize_slug(topic_data["slug"])
-            candidate_id = f"{next_num:03d}_{slug}"
-            suffix = 2
-            while candidate_id in existing_ids or (Path("katas") / candidate_id).exists():
-                candidate_id = f"{next_num:03d}_{slug}_{suffix}"
-                suffix += 1
-
-            new_item = {
-                "id": candidate_id,
-                "title": title,
-                "category": topic_data["category"].strip(),
-                "difficulty": topic_data["difficulty"].strip(),
-                "description": topic_data["description"].strip(),
-                "status": "pending",
-            }
-            existing_topics.append(new_item)
-            return new_item
-        except (ValueError, json.JSONDecodeError) as exc:
-            last_error = str(exc)
-            print(f"Yeni konu uretimi deneme {attempt} hatasi: {exc}", flush=True)
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        f"Onceki oneri gecersizdi ({exc}). Lutfen listede olmayan farkli bir konu sec "
-                        've SADECE "slug", "title", "category", "difficulty", "description" anahtarli JSON dondur.'
-                    ),
-                }
-            )
-
-    raise RuntimeError(f"Yeni konu {MAX_ATTEMPTS} denemede uretilemedi: {last_error}")
-
-
-def get_or_create_next_topic(topics: list[dict]) -> dict:
-    for item in topics:
-        if item.get("status") == "pending":
-            return item
-    print("Bekleyen konu kalmadi; Gemini ile yeni konu uretiliyor...", flush=True)
-    return invent_new_topic(topics)
-
-
-def run_pytest(test_file: Path, timeout: int = PYTEST_TIMEOUT_SECONDS) -> tuple[bool, str]:
-    try:
-        result = subprocess.run(
-            [sys.executable, "-m", "pytest", "-v", str(test_file)],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
+        (self.tmp_path / "README.md").write_text(
+            "# Daily Algo Forge\n\n<!-- KATA_LIST -->\n*İlk otomatik kata bekleniyor...*\n",
+            encoding="utf-8",
         )
-    except subprocess.TimeoutExpired as exc:
-        partial_out = (exc.stdout or "") + "\n" + (exc.stderr or "")
-        return (
-            False,
-            f"Pytest {timeout} saniye zaman asimina ugradi (muhtemel sonsuz dongu).\n{partial_out}".strip(),
+        (self.tmp_path / "topics.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "id": "001_lru_cache",
+                        "title": "LRU Cache",
+                        "category": "Data Structures",
+                        "difficulty": "Medium",
+                        "description": "O(1) LRU Cache.",
+                        "status": "pending",
+                    },
+                    {
+                        "id": "002_trie",
+                        "title": "Trie Engine",
+                        "category": "Data Structures",
+                        "difficulty": "Medium",
+                        "description": "Prefix autocomplete.",
+                        "status": "pending",
+                    },
+                ],
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
         )
 
-    output = (result.stdout + "\n" + result.stderr).strip()
-    return result.returncode == 0, output
+    def tearDown(self) -> None:
+        os.chdir(self._orig_cwd)
+        self.tmp.cleanup()
 
+    def test_daily_target_varies_naturally_between_8_and_12(self) -> None:
+        targets = [gk.get_daily_target(f"2026-12-{day:02d}", 8, 12) for day in range(1, 31)]
+        self.assertTrue(all(8 <= t <= 12 for t in targets))
+        self.assertGreaterEqual(len(set(targets)), 4, "Hedefler gunlere gore yeterince degisken degil")
 
-def update_root_readme(item: dict) -> None:
-    if not ROOT_README_PATH.exists():
-        return
+    def test_slot_pacing_always_hits_exact_daily_target(self) -> None:
+        """16 saatlik pencere (05..20 UTC) sonunda her gun tam olarak daily_target'a ulasilmali."""
+        for day in range(1, 15):
+            date_str = f"2026-12-{day:02d}"
+            target = gk.get_daily_target(date_str, 8, 12)
+            done = 0
+            for hour in range(5, 21):
+                if gk.should_run_in_slot(date_str, hour, done, target, window_end_hour=20):
+                    done += 1
+            self.assertEqual(done, target, f"{date_str} icin hedef {target}, yapilan {done}")
 
-    content = ROOT_README_PATH.read_text(encoding="utf-8")
-    marker = "<!-- KATA_LIST -->"
-    placeholder = "*İlk otomatik kata bekleniyor...*"
-    new_entry = (
-        f"- **[{item['title']}](./katas/{item['id']}/)** "
-        f"`{item['category']}` · `{item['difficulty']}` — {item['description']}"
-    )
+    def test_extract_json_with_markdown_fences_and_prose(self) -> None:
+        raw = 'Iste yanitin:\n```json\n{"a": "1", "b": "2"}\n```\nBasarilar!'
+        self.assertEqual(gk.extract_json_object(raw), {"a": "1", "b": "2"})
 
-    if new_entry in content:
-        return
+    def test_extract_json_preserves_nested_markdown_code_blocks(self) -> None:
+        nested = {
+            "solution_code": "d = {'k': 1}\n",
+            "test_code": "assert True\n",
+            "kata_readme": '# Ornek\n\n```python\ndata = {"a": 1}\n```\n',
+        }
+        self.assertEqual(gk.extract_json_object(json.dumps(nested)), nested)
+        wrapped = f"```json\n{json.dumps(nested)}\n```"
+        self.assertEqual(gk.extract_json_object(wrapped), nested)
 
-    content = content.replace(f"{placeholder}\n", "")
-    content = content.replace(placeholder, "")
-    if marker in content:
-        content = content.replace(marker, f"{marker}\n{new_entry}", 1)
-    else:
-        content = content.rstrip() + f"\n\n{new_entry}\n"
+    def test_extract_json_rejects_empty_and_non_dict(self) -> None:
+        with self.assertRaises(ValueError):
+            gk.extract_json_object("   ")
+        with self.assertRaises(ValueError):
+            gk.extract_json_object("[1, 2, 3]")
 
-    ROOT_README_PATH.write_text(content, encoding="utf-8")
-
-
-def main() -> None:
-    if not TOPICS_PATH.exists():
-        raise FileNotFoundError("topics.json bulunamadi.")
-
-    topics = json.loads(TOPICS_PATH.read_text(encoding="utf-8"))
-    item = get_or_create_next_topic(topics)
-
-    print(f"Secilen kata: {item['id']} — {item['title']} (Model: {DEFAULT_MODEL})", flush=True)
-
-    system_prompt = (
-        "Sen kidemli bir algoritma ve sistem muhendisisin. "
-        "Verilen konu icin temiz, tip etiketli (type hints), uretim kalitesinde bir Python katasi uret. "
-        "KESIN KURALLAR:\n"
-        "1. solution.py icinde SADECE Python 3.11 standart kutuphanelerini kullan. Harici paket KULLANMA.\n"
-        "2. test_solution.py icinde pytest ile en az 4 kapsamli birim testi yaz (normal senaryo + uc durumlar / edge cases). "
-        "Import icin test dosyasinin en ustune 'import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parent))' ekle ve 'from solution import ...' kullan.\n"
-        "3. Zamanla ilgili algoritmalarda gercek time.sleep kullanma; test edilebilirlik icin saat/zaman fonksiyonu (clock) enjekte et.\n"
-        "4. README.md dosyasini Turkce yaz: problem ozeti, yaklasim, Big-O zaman/bellek karmasikligi ve kullanim ornegi icersin.\n"
-        "5. SADECE asagidaki tam 3 string anahtara sahip duz JSON dondur:\n"
-        '{"solution_code": "...", "test_code": "...", "kata_readme": "..."}'
-    )
-
-    user_prompt = (
-        f"Kata ID: {item['id']}\n"
-        f"Baslik: {item['title']}\n"
-        f"Kategori: {item['category']}\n"
-        f"Zorluk: {item['difficulty']}\n"
-        f"Aciklama: {item['description']}\n\n"
-        "Tum testlerin deterministik ve hatasiz gectiginden emin ol."
-    )
-
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_prompt},
-    ]
-
-    kata_dir = Path("katas") / item["id"]
-    kata_dir.mkdir(parents=True, exist_ok=True)
-    test_file = kata_dir / "test_solution.py"
-
-    passed = False
-    last_error = ""
-
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        print(f"--- Deneme {attempt}/{MAX_ATTEMPTS} ---", flush=True)
-        try:
-            generated = call_gemini_json(messages)
-            missing = [
-                k for k in REQUIRED_KATA_KEYS
-                if k not in generated or not isinstance(generated[k], str) or not generated[k].strip()
+    def test_call_gemini_retries_on_503_and_429(self) -> None:
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("urllib.request.urlopen") as mock_open,
+            patch("time.sleep") as mock_sleep,
+        ):
+            mock_open.side_effect = [
+                make_http_error(503, "UNAVAILABLE"),
+                make_http_error(429, "RATE_LIMIT"),
+                make_http_response('{"ok": true}'),
             ]
-            if missing:
-                raise ValueError(f"Eksik veya bos alanlar: {', '.join(missing)}")
-        except (ValueError, json.JSONDecodeError) as exc:
-            print(f"Deneme {attempt} JSON/format hatasi: {exc}. Tekrar deneniyor...", flush=True)
-            last_error = str(exc)
-            messages.append(
+            result = gk.call_gemini_json([{"role": "user", "content": "hi"}])
+            self.assertEqual(result, {"ok": True})
+            self.assertEqual(mock_open.call_count, 3)
+            self.assertEqual([c.args[0] for c in mock_sleep.call_args_list], [5, 10])
+
+    def test_call_gemini_falls_back_to_secondary_model_on_429_and_404(self) -> None:
+        with (
+            patch.dict(
+                os.environ,
                 {
-                    "role": "user",
-                    "content": (
-                        f"Onceki yanitin format hatasi verdi: {exc}. "
-                        'SADECE "solution_code", "test_code", "kata_readme" anahtarlarina sahip duz JSON dondur.'
-                    ),
-                }
-            )
-            continue
+                    "GEMINI_API_KEY": "test-key",
+                    "LLM_MODELS": "gemini-2.5-flash-lite,gemini-2.5-flash",
+                },
+            ),
+            patch("urllib.request.urlopen") as mock_open,
+            patch("time.sleep"),
+        ):
+            # Birincil model 3 kez 429 verince yedek modele gecmeli ve basarili olmali
+            mock_open.side_effect = [
+                make_http_error(429, "RATE_LIMIT"),
+                make_http_error(429, "RATE_LIMIT"),
+                make_http_error(429, "RATE_LIMIT"),
+                make_http_response('{"fallback": true}'),
+            ]
+            result = gk.call_gemini_json([{"role": "user", "content": "hi"}])
+            self.assertEqual(result, {"fallback": True})
+            self.assertEqual(mock_open.call_count, 4)
+            # 4. cagri yedek model ile yapilmis olmali
+            last_req = mock_open.call_args_list[-1].args[0]
+            self.assertEqual(json.loads(last_req.data.decode("utf-8"))["model"], "gemini-2.5-flash")
 
-        (kata_dir / "solution.py").write_text(generated["solution_code"].strip() + "\n", encoding="utf-8")
-        (kata_dir / "test_solution.py").write_text(generated["test_code"].strip() + "\n", encoding="utf-8")
-        (kata_dir / "README.md").write_text(generated["kata_readme"].strip() + "\n", encoding="utf-8")
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GEMINI_API_KEY": "test-key",
+                    "LLM_MODELS": "missing-model,gemini-2.5-flash",
+                },
+            ),
+            patch("urllib.request.urlopen") as mock_open,
+            patch("time.sleep"),
+        ):
+            # Birincil model 404 verince beklemeksizin yedek modele gecmeli
+            mock_open.side_effect = [
+                make_http_error(404, "NOT_FOUND"),
+                make_http_response('{"ok": true}'),
+            ]
+            result = gk.call_gemini_json([{"role": "user", "content": "hi"}])
+            self.assertEqual(result, {"ok": True})
+            self.assertEqual(mock_open.call_count, 2)
 
-        passed, test_output = run_pytest(test_file)
-        if passed:
-            print(f"Basarili! Tum pytest testleri {attempt}. denemede gecti.", flush=True)
-            break
+    def test_persistent_429_exits_cleanly_without_crashing(self) -> None:
+        gh_out = self.tmp_path / "github_output.txt"
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GEMINI_API_KEY": "test-key",
+                    "GITHUB_OUTPUT": str(gh_out),
+                    "FORCE_RUN": "true",
+                    "JITTER_MAX_SECONDS": "0",
+                },
+            ),
+            patch("urllib.request.urlopen", side_effect=make_http_error(429, "RESOURCE_EXHAUSTED")),
+            patch("time.sleep"),
+        ):
+            gk.main(now_utc=datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc))
 
-        print(f"Deneme {attempt} pytest basarisiz oldu, hata modele geri gonderiliyor...", flush=True)
-        last_error = test_output
-        messages.append({"role": "assistant", "content": json.dumps(generated, ensure_ascii=False)})
-        messages.append(
+        self.assertIn("has_new_kata=false", gh_out.read_text(encoding="utf-8"))
+        self.assertFalse((self.tmp_path / "katas" / "001_lru_cache").exists())
+
+    def test_call_gemini_fails_fast_on_401(self) -> None:
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "bad-key"}),
+            patch("urllib.request.urlopen", side_effect=make_http_error(401, "Unauthorized")) as mock_open,
+            patch("time.sleep") as mock_sleep,
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                gk.call_gemini_json([{"role": "user", "content": "hi"}])
+            self.assertIn("401", str(ctx.exception))
+            self.assertEqual(mock_open.call_count, 1)
+            mock_sleep.assert_not_called()
+
+    def test_invent_new_topic_retries_on_duplicate_title(self) -> None:
+        existing = [
+            {"id": "001_lru_cache", "title": "LRU Cache", "status": "completed"},
+        ]
+        dup_topic = json.dumps(
             {
-                "role": "user",
-                "content": (
-                    "Pytest asagidaki hatayi verdi. Hatayi analiz et, solution.py veya test_solution.py "
-                    'dosyalarini duzelt ve "solution_code", "test_code", "kata_readme" anahtarlariyla '
-                    f"guncel JSON'u dondur:\n\n{test_output[-2000:]}"
-                ),
+                "slug": "lru_cache",
+                "title": "lru cache",
+                "category": "Data Structures",
+                "difficulty": "Medium",
+                "description": "Tekrar eden konu.",
+            }
+        )
+        fresh_topic = json.dumps(
+            {
+                "slug": "lru_cache",
+                "title": "Consistent Hash Ring",
+                "category": "Distributed Systems",
+                "difficulty": "Hard",
+                "description": "Dengeli dagitim.",
+            }
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("urllib.request.urlopen") as mock_open,
+        ):
+            mock_open.side_effect = [
+                make_http_response(dup_topic),
+                make_http_response(fresh_topic),
+            ]
+            item = gk.invent_new_topic(existing)
+            self.assertEqual(item["title"], "Consistent Hash Ring")
+            self.assertEqual(item["id"], "002_lru_cache")
+            self.assertEqual(mock_open.call_count, 2)
+
+    def test_run_pytest_handles_timeout(self) -> None:
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="pytest", timeout=1)):
+            passed, out = gk.run_pytest(Path("dummy.py"), timeout=1)
+            self.assertFalse(passed)
+            self.assertIn("zaman asimina ugradi", out)
+
+    def test_full_day_three_runs_including_auto_invented_topic(self) -> None:
+        gh_out = self.tmp_path / "github_output.txt"
+        invented_topic = json.dumps(
+            {
+                "slug": "skip_list",
+                "title": "Skip List",
+                "category": "Data Structures",
+                "difficulty": "Hard",
+                "description": "O(log n) olasiliksal arama yapisi.",
             }
         )
 
-    if not passed:
-        shutil.rmtree(kata_dir, ignore_errors=True)
-        raise RuntimeError(f"{MAX_ATTEMPTS} denemede basarili olunamadi:\n{last_error}")
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GEMINI_API_KEY": "test-key",
+                    "GITHUB_OUTPUT": str(gh_out),
+                    "FORCE_RUN": "true",
+                    "JITTER_MAX_SECONDS": "0",
+                },
+            ),
+            patch("urllib.request.urlopen") as mock_open,
+            patch.object(gk, "run_pytest", return_value=(True, "1 passed")),
+        ):
+            mock_open.side_effect = [
+                make_http_response(SAMPLE_KATA_JSON),
+                make_http_response(SAMPLE_KATA_JSON),
+                make_http_response(invented_topic),
+                make_http_response(SAMPLE_KATA_JSON),
+            ]
 
-    item["status"] = "completed"
-    TOPICS_PATH.write_text(
-        json.dumps(topics, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    update_root_readme(item)
+            now = datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc)
+            gk.main(now_utc=now)
+            gk.main(now_utc=now)
+            gk.main(now_utc=now)
 
-    set_github_output("kata_id", item["id"])
-    set_github_output("kata_title", item["title"])
-    set_github_output("kata_category", item["category"])
+        topics = json.loads((self.tmp_path / "topics.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(topics), 3)
+        self.assertTrue(all(t["status"] == "completed" and t["completed_at"] == "2026-12-27" for t in topics))
+        self.assertEqual(topics[2]["id"], "003_skip_list")
 
-    print(f"Kata hazir ve testlerden gecti: {kata_dir}", flush=True)
+        for tid in ("001_lru_cache", "002_trie", "003_skip_list"):
+            self.assertTrue((self.tmp_path / "katas" / tid / "solution.py").exists())
+            self.assertTrue((self.tmp_path / "katas" / tid / "test_solution.py").exists())
+            self.assertTrue((self.tmp_path / "katas" / tid / "README.md").exists())
+
+        readme = (self.tmp_path / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("İlk otomatik kata bekleniyor", readme)
+        self.assertIn("LRU Cache", readme)
+        self.assertIn("Trie Engine", readme)
+        self.assertIn("Skip List", readme)
+        self.assertNotIn("<!-- KATA_LIST -->\n\n", readme)
+
+        out_text = gh_out.read_text(encoding="utf-8")
+        self.assertIn("has_new_kata=true", out_text)
+        self.assertIn("kata_id=003_skip_list", out_text)
+
+    def test_skips_when_daily_target_already_reached(self) -> None:
+        gh_out = self.tmp_path / "github_output.txt"
+        today = "2026-12-27"
+        target = gk.get_daily_target(today, 8, 12)
+        completed_topics = [
+            {
+                "id": f"{i:03d}_t",
+                "title": f"Topic {i}",
+                "category": "Algo",
+                "difficulty": "Easy",
+                "description": "desc",
+                "status": "completed",
+                "completed_at": today,
+            }
+            for i in range(1, target + 1)
+        ]
+        (self.tmp_path / "topics.json").write_text(json.dumps(completed_topics), encoding="utf-8")
+
+        with (
+            patch.dict(os.environ, {"GITHUB_OUTPUT": str(gh_out), "FORCE_RUN": "false", "JITTER_MAX_SECONDS": "0"}),
+            patch("urllib.request.urlopen") as mock_open,
+        ):
+            gk.main(now_utc=datetime(2026, 12, 27, 15, 0, tzinfo=timezone.utc))
+            mock_open.assert_not_called()
+
+        self.assertIn("has_new_kata=false", gh_out.read_text(encoding="utf-8"))
+
+    def test_self_healing_recovers_from_pytest_and_json_errors(self) -> None:
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "FORCE_RUN": "true", "JITTER_MAX_SECONDS": "0"}),
+            patch("urllib.request.urlopen") as mock_open,
+            patch.object(gk, "run_pytest") as mock_pytest,
+        ):
+            mock_open.side_effect = [
+                make_http_response("NOT VALID JSON"),
+                make_http_response(SAMPLE_KATA_JSON),
+                make_http_response(SAMPLE_KATA_JSON),
+            ]
+            mock_pytest.side_effect = [
+                (False, "AssertionError: 4 != 5"),
+                (True, "4 passed"),
+            ]
+
+            gk.main(now_utc=datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc))
+            self.assertEqual(mock_open.call_count, 3)
+            self.assertEqual(mock_pytest.call_count, 2)
+
+    def test_cleans_up_broken_dir_when_all_attempts_fail(self) -> None:
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "FORCE_RUN": "true", "JITTER_MAX_SECONDS": "0"}),
+            patch("urllib.request.urlopen", return_value=make_http_response(SAMPLE_KATA_JSON)),
+            patch.object(gk, "run_pytest", return_value=(False, "SyntaxError")),
+        ):
+            with self.assertRaises(RuntimeError):
+                gk.main(now_utc=datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc))
+            self.assertFalse((self.tmp_path / "katas" / "001_lru_cache").exists())
+
+    def test_project_topics_json_and_workflow_valid(self) -> None:
+        topics = json.loads((PROJECT_ROOT / "topics.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(topics), 15)
+        ids = [t["id"] for t in topics]
+        self.assertEqual(len(ids), len(set(ids)), "topics.json icinde tekrar eden id var")
+        for t in topics:
+            for key in ("id", "title", "category", "difficulty", "description", "status"):
+                self.assertIn(key, t)
+                self.assertTrue(str(t[key]).strip())
+
+        workflow = (PROJECT_ROOT / ".github" / "workflows" / "daily_kata.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "0 5-20 * * *"', workflow)
+        self.assertIn("GEMINI_API_KEY", workflow)
+        self.assertIn("LLM_MODELS", workflow)
+        self.assertIn("has_new_kata == 'true'", workflow)
+        self.assertIn("git push origin main", workflow)
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main(verbosity=2)
