@@ -1,7 +1,10 @@
+from datetime import datetime, timezone
+import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -13,14 +16,26 @@ import urllib.request
 TOPICS_PATH = Path("topics.json")
 ROOT_README_PATH = Path("README.md")
 API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-DEFAULT_MODEL = os.getenv("LLM_MODEL", "gemini-2.5-flash")
+DEFAULT_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash")
 
 MAX_ATTEMPTS = 3
-API_MAX_RETRIES = 5
+API_MAX_RETRIES = 3
 PYTEST_TIMEOUT_SECONDS = 30
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+FALLBACK_STATUS_CODES = {404, 429, 500, 502, 503, 504}
 REQUIRED_KATA_KEYS = ("solution_code", "test_code", "kata_readme")
 REQUIRED_TOPIC_KEYS = ("slug", "title", "category", "difficulty", "description")
+
+# Dogal dagilim ve hiz limiti ayarlari
+DAILY_MIN_KATAS = int(os.getenv("DAILY_MIN_KATAS", "8"))
+DAILY_MAX_KATAS = int(os.getenv("DAILY_MAX_KATAS", "12"))
+# Cron penceresi: UTC 05:00 - 20:00 (TR 08:00 - 23:00) -> 16 saatlik pencere
+WINDOW_END_HOUR_UTC = int(os.getenv("WINDOW_END_HOUR_UTC", "20"))
+JITTER_MAX_SECONDS = int(os.getenv("JITTER_MAX_SECONDS", "120"))
+
+
+class QuotaExhaustedError(RuntimeError):
+    """Gunluk Gemini API kotasi (429) doldugunda firlatilir."""
 
 
 def set_github_output(key: str, value: str) -> None:
@@ -32,14 +47,42 @@ def set_github_output(key: str, value: str) -> None:
             f.write(f"{key}={clean_value}\n")
 
 
+def get_daily_target(date_str: str, min_katas: int = DAILY_MIN_KATAS, max_katas: int = DAILY_MAX_KATAS) -> int:
+    """Her gun icin deterministik ama degisken bir hedef (orn. 8..12 arasi) uretir."""
+    if max_katas <= min_katas:
+        return min_katas
+    digest = hashlib.sha256(f"daily-target:{date_str}".encode("utf-8")).digest()
+    span = max_katas - min_katas + 1
+    return min_katas + (int.from_bytes(digest[:4], "big") % span)
+
+
+def should_run_in_slot(
+    date_str: str,
+    utc_hour: int,
+    done_today: int,
+    daily_target: int,
+    window_end_hour: int = WINDOW_END_HOUR_UTC,
+) -> bool:
+    """Gunluk hedefi saatlik pencereye dogal bicimde yayar; gun sonunda hedefi garantiler."""
+    remaining = daily_target - done_today
+    if remaining <= 0:
+        return False
+
+    slots_left = max(1, window_end_hour - utc_hour + 1)
+    if remaining >= slots_left:
+        return True
+
+    digest = hashlib.sha256(f"slot:{date_str}:{utc_hour}:{done_today}".encode("utf-8")).digest()
+    roll = int.from_bytes(digest[:4], "big") / 0xFFFFFFFF
+    return roll < (remaining / slots_left)
+
+
 def extract_json_object(raw_content: str) -> dict:
     """Model yanitindan (varsa dis markdown kod blogunu temizleyerek) JSON nesnesi cikarir."""
     cleaned = raw_content.strip()
     if not cleaned:
         raise ValueError("Model bos yanit dondurdu.")
 
-    # Oncelikle ham metni dogrudan JSON olarak parse etmeyi dene
-    # (kata_readme icindeki ```python ...``` bloklarindan etkilenmemek icin).
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
@@ -56,68 +99,118 @@ def extract_json_object(raw_content: str) -> dict:
     return parsed
 
 
+def get_model_chain() -> list[str]:
+    """Ortam degiskenlerinden oncelik sirali model listesini dondurur."""
+    raw_models = os.getenv("LLM_MODELS", "").strip()
+    if raw_models:
+        models = [m.strip() for m in raw_models.split(",") if m.strip()]
+        if models:
+            return models
+    single_model = os.getenv("LLM_MODEL", "").strip()
+    if single_model:
+        return [single_model]
+    return list(DEFAULT_MODELS)
+
+
 def call_gemini_json(messages: list[dict], temperature: float = 0.2) -> dict:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY ortam degiskeni tanimli degil!")
 
-    payload = {
-        "model": DEFAULT_MODEL,
-        "messages": messages,
-        "temperature": temperature,
-        "response_format": {"type": "json_object"},
-    }
+    models = get_model_chain()
+    last_error: Exception | None = None
+    all_quota_exhausted = True
 
-    req = urllib.request.Request(
-        API_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        method="POST",
-    )
+    for model_idx, model_name in enumerate(models):
+        has_fallback = model_idx < len(models) - 1
+        payload = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": temperature,
+            "response_format": {"type": "json_object"},
+        }
 
-    body = None
-    for retry in range(1, API_MAX_RETRIES + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            break
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="ignore")
-            if exc.code in RETRYABLE_STATUS_CODES and retry < API_MAX_RETRIES:
-                wait_seconds = 5 * (2 ** (retry - 1))
-                print(
-                    f"Gemini API gecici hata ({exc.code}), "
-                    f"{wait_seconds} sn beklenip tekrar denenecek ({retry}/{API_MAX_RETRIES})...",
-                    flush=True,
-                )
-                time.sleep(wait_seconds)
-                continue
-            raise RuntimeError(f"Gemini API hatasi ({exc.code}): {err_body}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-            if retry < API_MAX_RETRIES:
-                wait_seconds = 5 * (2 ** (retry - 1))
-                print(
-                    f"Baglanti/zaman asimi hatasi ({exc}), "
-                    f"{wait_seconds} sn beklenip tekrar denenecek ({retry}/{API_MAX_RETRIES})...",
-                    flush=True,
-                )
-                time.sleep(wait_seconds)
-                continue
-            raise RuntimeError(f"Gemini API baglanti hatasi: {exc}") from exc
+        req = urllib.request.Request(
+            API_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
 
-    choices = body.get("choices") if isinstance(body, dict) else None
-    if not choices or not isinstance(choices, list):
-        raise ValueError(f"Beklenmeyen API yanit yapisi: {body}")
+        body = None
+        for retry in range(1, API_MAX_RETRIES + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                err_body = exc.read().decode("utf-8", errors="ignore")
+                if exc.code in RETRYABLE_STATUS_CODES and retry < API_MAX_RETRIES:
+                    wait_seconds = 5 * (2 ** (retry - 1))
+                    print(
+                        f"[{model_name}] gecici hata ({exc.code}), "
+                        f"{wait_seconds} sn beklenip tekrar denenecek ({retry}/{API_MAX_RETRIES})...",
+                        flush=True,
+                    )
+                    time.sleep(wait_seconds)
+                    continue
 
-    message = choices[0].get("message") if isinstance(choices[0], dict) else None
-    raw_content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(raw_content, str):
-        raise ValueError("Model yanitinda metin icerigi bulunamadi.")
+                if exc.code != 429:
+                    all_quota_exhausted = False
 
-    return extract_json_object(raw_content)
+                if has_fallback and exc.code in FALLBACK_STATUS_CODES:
+                    next_model = models[model_idx + 1]
+                    print(
+                        f"[{model_name}] basarisiz ({exc.code}), yedek modele geciliyor: [{next_model}]",
+                        flush=True,
+                    )
+                    last_error = exc
+                    break
+
+                if exc.code == 429:
+                    raise QuotaExhaustedError(f"Gemini API gunluk/hiz kotasi doldu (429): {err_body}") from exc
+                raise RuntimeError(f"Gemini API hatasi ({exc.code}): {err_body}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+                all_quota_exhausted = False
+                if retry < API_MAX_RETRIES:
+                    wait_seconds = 5 * (2 ** (retry - 1))
+                    print(
+                        f"[{model_name}] baglanti/zaman asimi hatasi ({exc}), "
+                        f"{wait_seconds} sn beklenip tekrar denenecek ({retry}/{API_MAX_RETRIES})...",
+                        flush=True,
+                    )
+                    time.sleep(wait_seconds)
+                    continue
+
+                if has_fallback:
+                    next_model = models[model_idx + 1]
+                    print(
+                        f"[{model_name}] baglanti hatasi ({exc}), yedek modele geciliyor: [{next_model}]",
+                        flush=True,
+                    )
+                    last_error = exc
+                    break
+
+                raise RuntimeError(f"Gemini API baglanti hatasi: {exc}") from exc
+
+        if body is not None:
+            choices = body.get("choices") if isinstance(body, dict) else None
+            if not choices or not isinstance(choices, list):
+                raise ValueError(f"Beklenmeyen API yanit yapisi: {body}")
+
+            message = choices[0].get("message") if isinstance(choices[0], dict) else None
+            raw_content = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(raw_content, str):
+                raise ValueError("Model yanitinda metin icerigi bulunamadi.")
+
+            return extract_json_object(raw_content)
+
+    if all_quota_exhausted:
+        raise QuotaExhaustedError("Tum modellerde Gemini API kotasi doldu (429).") from last_error
+    raise RuntimeError(f"Tum modeller basarisiz oldu ({', '.join(models)}): {last_error}") from last_error
 
 
 def sanitize_slug(raw_slug: str) -> str:
@@ -252,14 +345,52 @@ def update_root_readme(item: dict) -> None:
     ROOT_README_PATH.write_text(content, encoding="utf-8")
 
 
-def main() -> None:
+def main(now_utc: datetime | None = None) -> None:
     if not TOPICS_PATH.exists():
         raise FileNotFoundError("topics.json bulunamadi.")
 
-    topics = json.loads(TOPICS_PATH.read_text(encoding="utf-8"))
-    item = get_or_create_next_topic(topics)
+    now = now_utc or datetime.now(timezone.utc)
+    today_str = now.strftime("%Y-%m-%d")
+    force_run = os.getenv("FORCE_RUN", "").strip().lower() in {"1", "true", "yes"}
 
-    print(f"Secilen kata: {item['id']} — {item['title']} (Model: {DEFAULT_MODEL})", flush=True)
+    topics = json.loads(TOPICS_PATH.read_text(encoding="utf-8"))
+    daily_target = get_daily_target(today_str)
+    done_today = sum(1 for t in topics if t.get("completed_at") == today_str)
+
+    if not force_run:
+        if done_today >= daily_target:
+            print(f"Bugunku hedef ({done_today}/{daily_target}) zaten tamamlandi. Atlanıyor.", flush=True)
+            set_github_output("has_new_kata", "false")
+            return
+
+        if not should_run_in_slot(today_str, now.hour, done_today, daily_target):
+            print(
+                f"Dogal dagilim geregi bu saat ({now.hour:02d}:00 UTC) atlandi "
+                f"(bugun {done_today}/{daily_target}).",
+                flush=True,
+            )
+            set_github_output("has_new_kata", "false")
+            return
+
+        jitter_max = int(os.getenv("JITTER_MAX_SECONDS", str(JITTER_MAX_SECONDS)))
+        if jitter_max > 0:
+            delay = random.randint(0, jitter_max)
+            print(f"Dogal zamanlama icin {delay} sn bekleniyor...", flush=True)
+            time.sleep(delay)
+
+    print(
+        f"Gunluk ilerleme: {done_today}/{daily_target} (Tarih: {today_str}, Modeller: {' -> '.join(get_model_chain())})",
+        flush=True,
+    )
+
+    try:
+        item = get_or_create_next_topic(topics)
+    except QuotaExhaustedError as exc:
+        print(f"Kota sinirina ulasildi, bugunluk temiz cikiliyor: {exc}", flush=True)
+        set_github_output("has_new_kata", "false")
+        return
+
+    print(f"Secilen kata: {item['id']} — {item['title']}", flush=True)
 
     system_prompt = (
         "Sen kidemli bir algoritma ve sistem muhendisisin. "
@@ -305,6 +436,11 @@ def main() -> None:
             ]
             if missing:
                 raise ValueError(f"Eksik veya bos alanlar: {', '.join(missing)}")
+        except QuotaExhaustedError as exc:
+            print(f"Kota sinirina ulasildi, temiz cikiliyor: {exc}", flush=True)
+            shutil.rmtree(kata_dir, ignore_errors=True)
+            set_github_output("has_new_kata", "false")
+            return
         except (ValueError, json.JSONDecodeError) as exc:
             print(f"Deneme {attempt} JSON/format hatasi: {exc}. Tekrar deneniyor...", flush=True)
             last_error = str(exc)
@@ -347,17 +483,19 @@ def main() -> None:
         raise RuntimeError(f"{MAX_ATTEMPTS} denemede basarili olunamadi:\n{last_error}")
 
     item["status"] = "completed"
+    item["completed_at"] = today_str
     TOPICS_PATH.write_text(
         json.dumps(topics, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     update_root_readme(item)
 
+    set_github_output("has_new_kata", "true")
     set_github_output("kata_id", item["id"])
     set_github_output("kata_title", item["title"])
     set_github_output("kata_category", item["category"])
 
-    print(f"Kata hazir ve testlerden gecti: {kata_dir}", flush=True)
+    print(f"Kata hazir ve testlerden gecti ({done_today + 1}/{daily_target}): {kata_dir}", flush=True)
 
 
 if __name__ == "__main__":
