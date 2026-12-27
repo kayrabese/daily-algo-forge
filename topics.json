@@ -5,7 +5,7 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "Çift yönlü bağlı liste ve hash map kullanarak O(1) zaman karmaşıklığında çalışan LRU Cache implementasyonu.",
-    "status": "completed"
+    "status": "pending"
   },
   {
     "id": "002_trie_autocomplete",
@@ -13,7 +13,7 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "Kelime ekleme, arama, önek kontrolü ve frekans sıralı otomatik tamamlama destekleyen Trie yapısı.",
-    "status": "completed"
+    "status": "pending"
   },
   {
     "id": "003_token_bucket_rate_limiter",
