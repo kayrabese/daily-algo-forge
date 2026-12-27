@@ -4,8 +4,8 @@ Her gün otomatik olarak yeni bir **Algoritma, Veri Yapısı, Sistem Tasarımı 
 
 ## Nasıl Çalışır?
 
-1. **GitHub Actions** günde 3 kez (TR saatiyle `11:00`, `16:00`, `21:00`) tetiklenir.
-2. `scripts/generate_kata.py`, `topics.json` dosyasındaki sıradaki `pending` konuyu seçer. (Liste biterse Gemini API ile daha önce işlenmemiş yeni bir konu otomatik üretir.)
+1. **GitHub Actions** TR saatiyle `08:00–23:00` arasında saatlik kontrol yapar; script her gün **8–12 arasında değişken bir hedef** seçerek commit'leri gün içine doğal olarak yayar (ve 0–2 dk rastgele gecikme ekler).
+2. `scripts/generate_kata.py`, `topics.json` dosyasındaki sıradaki `pending` konuyu seçer. (Liste biterse Gemini API ile daha önce işlenmemiş yeni bir konu otomatik üretir.) Birincil model (`gemini-2.5-flash-lite`) `429`/`503` verirse otomatik olarak yedek modele (`gemini-2.5-flash`) geçer; tüm modellerde kota dolarsa hata vermeden temiz biçimde durur.
 3. Gemini API üzerinden:
    - `solution.py` (sadece Python 3.11 standart kütüphanesi)
    - `test_solution.py` (en az 4 birim testi + uç durumlar)
@@ -27,5 +27,4 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
-- **[Trie & Prefix Autocomplete Engine](./katas/002_trie_autocomplete/)** `Data Structures` · `Medium` — Kelime ekleme, arama, önek kontrolü ve frekans sıralı otomatik tamamlama destekleyen Trie yapısı.
-- **[LRU Cache (O(1) Get & Put)](./katas/001_lru_cache/)** `Data Structures` · `Medium` — Çift yönlü bağlı liste ve hash map kullanarak O(1) zaman karmaşıklığında çalışan LRU Cache implementasyonu.
+*İlk otomatik kata bekleniyor...*
