@@ -2,8 +2,9 @@ name: Daily Algo Kata Generator
 
 on:
   schedule:
-    # Gunde 3 kez: 08:00, 13:00 ve 18:00 UTC (Turkiye saatiyle 11:00, 16:00, 21:00)
-    - cron: "0 8,13,18 * * *"
+    # UTC 05:00 - 20:00 arasi saatlik kontrol (TR saatiyle 08:00 - 23:00, 16 slot/gun).
+    # Script her gun 8-12 arasi degisken bir hedef secer ve slotlara dogal olarak yayar.
+    - cron: "0 5-20 * * *"
   workflow_dispatch:
 
 permissions:
@@ -33,13 +34,20 @@ jobs:
         id: gen
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          LLM_MODEL: "gemini-2.5-flash"
+          LLM_MODELS: "gemini-2.5-flash-lite,gemini-2.5-flash"
+          DAILY_MIN_KATAS: "8"
+          DAILY_MAX_KATAS: "12"
+          WINDOW_END_HOUR_UTC: "20"
+          JITTER_MAX_SECONDS: "120"
+          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
         run: python scripts/generate_kata.py
 
       - name: Run quality gate (pytest)
+        if: steps.gen.outputs.has_new_kata == 'true'
         run: pytest -v tests/ katas/${{ steps.gen.outputs.kata_id }}/test_solution.py
 
       - name: Commit and push to main
+        if: steps.gen.outputs.has_new_kata == 'true'
         env:
           COMMIT_NAME: ${{ secrets.COMMIT_NAME }}
           COMMIT_EMAIL: ${{ secrets.COMMIT_EMAIL }}
