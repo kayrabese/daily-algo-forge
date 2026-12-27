@@ -13,7 +13,7 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "Kelime ekleme, arama, önek kontrolü ve frekans sıralı otomatik tamamlama destekleyen Trie yapısı.",
-    "status": "pending"
+    "status": "completed"
   },
   {
     "id": "003_token_bucket_rate_limiter",
