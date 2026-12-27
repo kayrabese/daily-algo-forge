@@ -1,37 +1,29 @@
 # Trie & Prefix Autocomplete Engine
 
 ## Problem Özeti
-Bu kata, metin tabanlı arama motorlarında ve klavye tahmin sistemlerinde yaygın olarak kullanılan **Trie (Prefix Tree)** veri yapısının sıfırdan uygulanmasını kapsar.
-
-Sistemin desteklemesi gereken temel operasyonlar:
-1. **Kelime Ekleme (Insert):** Belirli bir kelimeyi ve isteğe bağlı kullanım frekansını (varsayılan: 1) Trie yapısına ekler. Aynı kelime tekrar eklenirse frekanslar toplanır.
-2. **Kelime Arama (Search):** Tam olarak eşleşen kelimenin Trie içinde geçip geçmediğini döner.
-3. **Önek Kontrolü (Starts With):** Verilen bir önek ile başlayan herhangi bir kelime olup olmadığını kontrol eder.
-4. **Otomatik Tamamlama (Autocomplete):** Verilen öneke sahip kelimeleri bulur. Sonuçları öncelikli olarak **frekansa göre azalan**, frekanslar eşitse **alfabetik olarak artan** düzende sıralar ve belirtilen limit kadarını döndürür.
+Bu kata, metin arama motorlarında ve klavye öneri sistemlerinde yaygın olarak kullanılan **Trie (Önek Ağacı)** veri yapısının Python ile gerçekleştirilmesini kapsar. Sistem; kelime ekleme, tam arama, önek kontrolü ve frekans ağırlıklı otomatik tamamlama (autocomplete) işlemlerini desteklemelidir.
 
 ## Yaklaşım
-- **TrieNode Sınıfı:** Her düğüm alt düğümleri tutan bir `children` sözlüğü (`dict`), kelimenin sonu olup olmadığını belirten `is_end_of_word` bayrağı, `frequency` değeri ve kelimenin kendisini (`word`) saklar.
-- **Arama ve Ekleme:** O(M) karmaşıklığı ile çalışır (M = kelime uzunluğu).
-- **Otomatik Tamamlama:** Önek düğümüne ulaşıldıktan sonra alt ağaçta Derinlik Öncelikli Arama (DFS) yapılarak eşleşen tüm kelimeler toplanır ve Python'ın Timsort algoritmasıyla sıralanır.
+- Her düğüm (`TrieNode`) çocuk düğümleri tutan bir sözlük (`children`), kelime bitiş bayrağı (`is_end_of_word`), kelimenin frekansı (`frequency`) ve kelimenin kendisini (`word`) barındırır.
+- Aynı kelime tekrar eklendiğinde frekans değerleri toplanır.
+- Otomatik tamamlama için verilen önek düğümüne ulaşıldıktan sonra Derinlemesine Arama (DFS) ile alt ağaçtaki tüm geçerli kelimeler toplanır.
+- Sonuçlar önce yüksek frekansa göre azalan, frekansların eşit olması durumunda ise alfabetik (artan) sıraya göre sıralanır.
 
 ## Big-O Zaman ve Bellek Karmaşıklığı
-- **Zaman Karmaşıklığı:**
-  - `insert(word)`: $O(M)$ (M: Kelime uzunluğu)
-  - `search(word)`: $O(M)$
-  - `starts_with(prefix)`: $O(P)$ (P: Önek uzunluğu)
-  - `autocomplete(prefix, limit)`: $O(P + N \log N)$ (P: Önek uzunluğu, N: Önek ile eşleşen toplam kelime sayısı)
-- **Bellek (Space) Karmaşıklığı:** $O(TOTAL\_CHARS \times \Sigma)$ ($\Sigma$: Alfabe boyutu, toplam karakter sayısı).
+- **Ekleme (`insert`)**: $O(m)$ - $m$: Kelimenin uzunluğu.
+- **Arama / Önek Kontrolü (`search` / `starts_with`)**: $O(m)$ - $m$: Aranan metnin uzunluğu.
+- **Otomatik Tamamlama (`autocomplete`)**: $O(p + k \log k)$ - $p$: Önek uzunluğu, $k$: Eşleşen kelime sayısı.
+- **Bellek (Space)**: $O(N \times M \times \Sigma)$ - $N$ kelime sayısı, $M$ ortalama kelime uzunluğu, $\Sigma$ alfabenin boyutu.
 
 ## Kullanım Örneği
 ```python
-from solution import Trie
+from solution import TrieAutocomplete
 
-trie = Trie()
-trie.insert("apple", 5)
-trie.insert("app", 10)
-trie.insert("application", 15)
+trie = TrieAutocomplete()
+trie.insert("elma", 10)
+trie.insert("elmas", 5)
+trie.insert("ekmek", 8)
 
-print(trie.search("apple"))         # Çıktı: True
-print(trie.starts_with("app"))       # Çıktı: True
-print(trie.autocomplete("app", 2))  # Çıktı: ['application', 'app']
+print(trie.autocomplete("el", limit=2))
+# Çıktı: ['elma', 'elmas']
 ```
