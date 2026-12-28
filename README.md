@@ -27,5 +27,6 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Token Bucket Rate Limiter](./katas/003_token_bucket_rate_limiter/)** `System Design` · `Medium` — API trafiğini sınırlamak için deterministik zaman enjeksiyonlu Token Bucket hız sınırlayıcı.
 - **[Trie & Prefix Autocomplete Engine](./katas/002_trie_autocomplete/)** `Data Structures` · `Medium` — Kelime ekleme, arama, önek kontrolü ve frekans sıralı otomatik tamamlama destekleyen Trie yapısı.
 - **[LRU Cache (O(1) Get & Put)](./katas/001_lru_cache/)** `Data Structures` · `Medium` — Çift yönlü bağlı liste ve hash map kullanarak O(1) zaman karmaşıklığında çalışan LRU Cache implementasyonu.

@@ -23,7 +23,8 @@
     "category": "System Design",
     "difficulty": "Medium",
     "description": "API trafiğini sınırlamak için deterministik zaman enjeksiyonlu Token Bucket hız sınırlayıcı.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-28"
   },
   {
     "id": "004_consistent_hashing_ring",
