@@ -32,7 +32,8 @@
     "category": "Distributed Systems",
     "difficulty": "Hard",
     "description": "Sanal düğümler (virtual nodes) ile dengeli yük dağılımı yapan tutarlı özetleme halkası.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-28"
   },
   {
     "id": "005_dijkstra_shortest_path",
