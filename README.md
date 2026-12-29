@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Bloom Filter Olasılıksal Küme](./katas/006_bloom_filter/)** `Data Structures` · `Medium` — Çoklu hash fonksiyonları ve bit dizisi ile düşük bellekli üyelik testi yapan Bloom Filter.
 - **[Dijkstra En Kısa Yol Algoritması](./katas/005_dijkstra_shortest_path/)** `Graphs` · `Medium` — Min-heap (heapq) kullanarak ağırlıklı yönlü graflarda en kısa yol ve rota rekonstrüksiyonu.
 - **[Consistent Hashing Ring](./katas/004_consistent_hashing_ring/)** `Distributed Systems` · `Hard` — Sanal düğümler (virtual nodes) ile dengeli yük dağılımı yapan tutarlı özetleme halkası.
 - **[Token Bucket Rate Limiter](./katas/003_token_bucket_rate_limiter/)** `System Design` · `Medium` — API trafiğini sınırlamak için deterministik zaman enjeksiyonlu Token Bucket hız sınırlayıcı.

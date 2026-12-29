@@ -50,7 +50,8 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "Çoklu hash fonksiyonları ve bit dizisi ile düşük bellekli üyelik testi yapan Bloom Filter.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-29"
   },
   {
     "id": "007_topological_sort_dag",
