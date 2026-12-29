@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Dijkstra En Kısa Yol Algoritması](./katas/005_dijkstra_shortest_path/)** `Graphs` · `Medium` — Min-heap (heapq) kullanarak ağırlıklı yönlü graflarda en kısa yol ve rota rekonstrüksiyonu.
 - **[Consistent Hashing Ring](./katas/004_consistent_hashing_ring/)** `Distributed Systems` · `Hard` — Sanal düğümler (virtual nodes) ile dengeli yük dağılımı yapan tutarlı özetleme halkası.
 - **[Token Bucket Rate Limiter](./katas/003_token_bucket_rate_limiter/)** `System Design` · `Medium` — API trafiğini sınırlamak için deterministik zaman enjeksiyonlu Token Bucket hız sınırlayıcı.
 - **[Trie & Prefix Autocomplete Engine](./katas/002_trie_autocomplete/)** `Data Structures` · `Medium` — Kelime ekleme, arama, önek kontrolü ve frekans sıralı otomatik tamamlama destekleyen Trie yapısı.

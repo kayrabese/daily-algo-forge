@@ -41,7 +41,8 @@
     "category": "Graphs",
     "difficulty": "Medium",
     "description": "Min-heap (heapq) kullanarak ağırlıklı yönlü graflarda en kısa yol ve rota rekonstrüksiyonu.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-29"
   },
   {
     "id": "006_bloom_filter",
