@@ -59,7 +59,8 @@
     "category": "Graphs",
     "difficulty": "Medium",
     "description": "Bağımlılık çözümleme ve döngü (cycle) tespiti yapan DAG topolojik sıralayıcı.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-30"
   },
   {
     "id": "008_circuit_breaker",
