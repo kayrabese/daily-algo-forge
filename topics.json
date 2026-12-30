@@ -68,7 +68,8 @@
     "category": "System Design",
     "difficulty": "Medium",
     "description": "CLOSED, OPEN ve HALF_OPEN durum geçişlerine sahip mikroservis devre kesici implementasyonu.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-30"
   },
   {
     "id": "009_union_find_dsu",

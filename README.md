@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Circuit Breaker Dayanıklılık Deseni](./katas/008_circuit_breaker/)** `System Design` · `Medium` — CLOSED, OPEN ve HALF_OPEN durum geçişlerine sahip mikroservis devre kesici implementasyonu.
 - **[Kahn Algoritması ile Topolojik Sıralama](./katas/007_topological_sort_dag/)** `Graphs` · `Medium` — Bağımlılık çözümleme ve döngü (cycle) tespiti yapan DAG topolojik sıralayıcı.
 - **[Bloom Filter Olasılıksal Küme](./katas/006_bloom_filter/)** `Data Structures` · `Medium` — Çoklu hash fonksiyonları ve bit dizisi ile düşük bellekli üyelik testi yapan Bloom Filter.
 - **[Dijkstra En Kısa Yol Algoritması](./katas/005_dijkstra_shortest_path/)** `Graphs` · `Medium` — Min-heap (heapq) kullanarak ağırlıklı yönlü graflarda en kısa yol ve rota rekonstrüksiyonu.
