@@ -86,7 +86,8 @@
     "category": "System Design",
     "difficulty": "Medium",
     "description": "Kayan pencere mantığıyla kullanıcı bazlı istek sınırlama ve kalan kota raporlama.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-31"
   },
   {
     "id": "011_min_heap_priority_queue",
