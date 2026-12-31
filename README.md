@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Disjoint Set Union (Path Compression + Union by Rank)](./katas/009_union_find_dsu/)** `Data Structures` · `Medium` — Bağlı bileşen analizi ve döngü tespiti için optimize edilmiş Birleştir-Bul veri yapısı.
 - **[Circuit Breaker Dayanıklılık Deseni](./katas/008_circuit_breaker/)** `System Design` · `Medium` — CLOSED, OPEN ve HALF_OPEN durum geçişlerine sahip mikroservis devre kesici implementasyonu.
 - **[Kahn Algoritması ile Topolojik Sıralama](./katas/007_topological_sort_dag/)** `Graphs` · `Medium` — Bağımlılık çözümleme ve döngü (cycle) tespiti yapan DAG topolojik sıralayıcı.
 - **[Bloom Filter Olasılıksal Küme](./katas/006_bloom_filter/)** `Data Structures` · `Medium` — Çoklu hash fonksiyonları ve bit dizisi ile düşük bellekli üyelik testi yapan Bloom Filter.

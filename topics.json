@@ -77,7 +77,8 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "Bağlı bileşen analizi ve döngü tespiti için optimize edilmiş Birleştir-Bul veri yapısı.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2026-12-31"
   },
   {
     "id": "010_sliding_window_log_limiter",
