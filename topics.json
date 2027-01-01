@@ -104,7 +104,8 @@
     "category": "Dynamic Programming",
     "difficulty": "Medium",
     "description": "İki metin arasındaki minimum ekleme, silme ve değiştirme mesafesini bellek optimize DP ile hesaplama.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2027-01-01"
   },
   {
     "id": "013_lfu_cache",
