@@ -95,7 +95,8 @@
     "category": "Data Structures",
     "difficulty": "Medium",
     "description": "heapq kullanmadan dizi tabanlı sift-up/sift-down operasyonlarıyla ikili yığın implementasyonu.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2027-01-01"
   },
   {
     "id": "012_levenshtein_edit_distance",

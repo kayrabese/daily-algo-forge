@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Sıfırdan Binary Min-Heap](./katas/011_min_heap_priority_queue/)** `Data Structures` · `Medium` — heapq kullanmadan dizi tabanlı sift-up/sift-down operasyonlarıyla ikili yığın implementasyonu.
 - **[Sliding Window Log Rate Limiter](./katas/010_sliding_window_log_limiter/)** `System Design` · `Medium` — Kayan pencere mantığıyla kullanıcı bazlı istek sınırlama ve kalan kota raporlama.
 - **[Disjoint Set Union (Path Compression + Union by Rank)](./katas/009_union_find_dsu/)** `Data Structures` · `Medium` — Bağlı bileşen analizi ve döngü tespiti için optimize edilmiş Birleştir-Bul veri yapısı.
 - **[Circuit Breaker Dayanıklılık Deseni](./katas/008_circuit_breaker/)** `System Design` · `Medium` — CLOSED, OPEN ve HALF_OPEN durum geçişlerine sahip mikroservis devre kesici implementasyonu.
