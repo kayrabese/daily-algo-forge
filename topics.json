@@ -122,7 +122,8 @@
     "category": "Cryptography & Systems",
     "difficulty": "Hard",
     "description": "SHA-256 tabanlı Merkle kökü oluşturma, üyelik kanıtı (audit proof) üretme ve doğrulama.",
-    "status": "pending"
+    "status": "completed",
+    "completed_at": "2027-01-02"
   },
   {
     "id": "015_cron_expression_matcher",

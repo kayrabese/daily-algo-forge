@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[Merkle Tree & Veri Bütünlüğü Kanıtı](./katas/014_merkle_tree/)** `Cryptography & Systems` · `Hard` — SHA-256 tabanlı Merkle kökü oluşturma, üyelik kanıtı (audit proof) üretme ve doğrulama.
 - **[LFU Cache (O(1) Frekans Tabanlı Önbellek)](./katas/013_lfu_cache/)** `Data Structures` · `Hard` — En az sıklıkta kullanılan öğeyi O(1) sürede tahliye eden LFU Cache implementasyonu.
 - **[Levenshtein Edit Distance (DP)](./katas/012_levenshtein_edit_distance/)** `Dynamic Programming` · `Medium` — İki metin arasındaki minimum ekleme, silme ve değiştirme mesafesini bellek optimize DP ile hesaplama.
 - **[Sıfırdan Binary Min-Heap](./katas/011_min_heap_priority_queue/)** `Data Structures` · `Medium` — heapq kullanmadan dizi tabanlı sift-up/sift-down operasyonlarıyla ikili yığın implementasyonu.
