@@ -27,6 +27,7 @@ Repo ayarlarından **Settings → Secrets and variables → Actions** altına a�
 ## Tamamlanan Katalar
 
 <!-- KATA_LIST -->
+- **[LFU Cache (O(1) Frekans Tabanlı Önbellek)](./katas/013_lfu_cache/)** `Data Structures` · `Hard` — En az sıklıkta kullanılan öğeyi O(1) sürede tahliye eden LFU Cache implementasyonu.
 - **[Levenshtein Edit Distance (DP)](./katas/012_levenshtein_edit_distance/)** `Dynamic Programming` · `Medium` — İki metin arasındaki minimum ekleme, silme ve değiştirme mesafesini bellek optimize DP ile hesaplama.
 - **[Sıfırdan Binary Min-Heap](./katas/011_min_heap_priority_queue/)** `Data Structures` · `Medium` — heapq kullanmadan dizi tabanlı sift-up/sift-down operasyonlarıyla ikili yığın implementasyonu.
 - **[Sliding Window Log Rate Limiter](./katas/010_sliding_window_log_limiter/)** `System Design` · `Medium` — Kayan pencere mantığıyla kullanıcı bazlı istek sınırlama ve kalan kota raporlama.
